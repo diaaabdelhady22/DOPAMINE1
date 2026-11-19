@@ -629,7 +629,7 @@ html[data-theme="dark"] .fekra-logo-main{filter:brightness(0) invert(1)}
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
   import {
     getFirestore, collection, doc, getDoc, getDocs, query, where,
-    setDoc, addDoc, updateDoc, serverTimestamp, limit, onSnapshot
+    setDoc, addDoc, updateDoc, serverTimestamp, limit, onSnapshot, increment
   } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -1651,7 +1651,7 @@ async function lessonView(courseId,lessonId,kind='lessons'){
       ${renderLessonResources(lesson)}
       <div class="lesson-nav"><button class="btn btn-secondary" ${index<=0&&state.currentPartIndex<=0?"disabled":""} onclick="navigateLessonMedia(-1)"><span class="mi">arrow_back</span> Previous</button><button class="btn btn-secondary" ${index<0||index>=lessons.length-1&&state.currentPartIndex>=lessonParts.length-1?"disabled":""} onclick="navigateLessonMedia(1)">Next <span class="mi">arrow_forward</span></button></div>
       </main>${lessonSidebarMarkup(lessons,lessonParts,courseId,lessonId,kind)}</div></div>`);
-    if(videoId) await initPlayer(videoId);
+    if(videoId){startWatchTracking();await initPlayer(videoId)}
   }catch(error){
     console.error(error);setView("lesson",`<div class="lesson-wrap"><div class="container"><div class="empty">Unable to load this lesson.</div></div></div>`);
   }
@@ -1967,6 +1967,7 @@ async function lessonView(courseId,lessonId,kind='lessons'){
           onPlaybackQualityChange:()=>{},
           onStateChange:(e)=>{
             syncCenterPlayIcon(e.data);
+            if(e.data!==YT.PlayerState.PLAYING){tickWatch();flushWatch()}
             if(!window.__dopamineNativeYTControls)showPlayerControls();
             if(e.data===YT.PlayerState.PLAYING && !window.__dopamineNativeYTControls) setTimeout(requestHighestAvailableQuality, 700);
           },
@@ -1974,6 +1975,75 @@ async function lessonView(courseId,lessonId,kind='lessons'){
         }
       });
     }).catch(error=>{console.error(error);showToast("Unable to load this lesson.")});
+  }
+
+
+  /* ---------- Watch tracking: furthest point reached in the video (feeds the admin "Views" panel) ---------- */
+  const watchTrack={ctx:null,cache:{},loading:{},cand:0,dirty:false,needView:false,counted:new Set(),timer:null,flushing:false,lastFlush:0,session:0};
+  function watchContext(){
+    try{
+      const u=state.user,c=state.currentCourse,l=state.currentLesson;
+      if(!u?.id||!c?.id||!l?.id||!document.getElementById("video-player"))return null;
+      const kind=state.currentKind==="homework"?"homework":"lessons";
+      const pi=Math.max(0,state.currentPartIndex||0);
+      return {sid:u.id,sname:u.fullName||"",cid:c.id,ctitle:c.title||"",lid:l.id,ltitle:l.title||"",kind,pi,
+        ptitle:state.currentParts?.[pi]?.title||"",pcount:(state.currentParts||[]).length||1,
+        key:u.id+"_"+kind+"_"+l.id};
+    }catch(e){return null}
+  }
+  async function flushWatch(){
+    const w=watchTrack,ctx=w.ctx;
+    if(w.flushing||!ctx||(!w.dirty&&!w.needView))return;
+    const ck=ctx.key+"|"+ctx.pi,pos=Math.floor(w.cand),dur=Math.round(w.dur||0),withPos=w.dirty,withView=w.needView;
+    w.flushing=true;w.lastFlush=Date.now();w.dirty=false;w.needView=false;
+    try{
+      const part={title:ctx.ptitle};if(withPos)part.maxPos=pos;if(dur>0)part.duration=dur;
+      const data={studentId:ctx.sid,studentName:ctx.sname,courseId:ctx.cid,courseTitle:ctx.ctitle,lessonId:ctx.lid,lessonTitle:ctx.ltitle,
+        kind:ctx.kind,lessonKey:ctx.cid+"_"+ctx.kind+"_"+ctx.lid,partsCount:ctx.pcount,
+        lastWatchedAt:serverTimestamp(),parts:{[String(ctx.pi)]:part}};
+      if(withView)data.views=increment(1);
+      await setDoc(doc(db,"lessonViews",ctx.key),data,{merge:true});
+      if(withPos)w.cache[ck]=Math.max(w.cache[ck]||0,pos);
+      if(withView)w.counted.add(ctx.key+"|"+w.session);
+    }catch(e){console.warn("Watch tracking failed:",e);w.dirty=w.dirty||withPos;w.needView=w.needView||withView}
+    w.flushing=false;
+  }
+  function loadWatchCache(ctx){
+    const w=watchTrack,ck=ctx.key+"|"+ctx.pi;
+    if(w.cache[ck]!==undefined||w.loading[ck])return;
+    w.loading[ck]=true;
+    getDoc(doc(db,"lessonViews",ctx.key)).then(snap=>{
+      w.cache[ck]=Number(snap.exists()?snap.data()?.parts?.[String(ctx.pi)]?.maxPos:0)||0;
+    }).catch(()=>{w.cache[ck]=0}).finally(()=>{delete w.loading[ck]});
+  }
+  function tickWatch(){
+    const w=watchTrack,ctx=watchContext();
+    if(w.ctx&&(!ctx||ctx.key!==w.ctx.key||ctx.pi!==w.ctx.pi)){flushWatch()}
+    if(!ctx){if(!w.flushing&&!w.dirty&&!w.needView)w.ctx=null;return}
+    if(!w.ctx||w.ctx.key!==ctx.key||w.ctx.pi!==ctx.pi){
+      if(w.flushing||w.dirty||w.needView)return; // previous part still being saved — retry next tick
+      w.ctx=ctx;w.cand=0;w.dirty=false;
+    }
+    loadWatchCache(ctx);
+    const ck=ctx.key+"|"+ctx.pi;
+    if(w.cache[ck]===undefined||!state.currentPlayer||!state.playerReady)return;
+    let st=-1;try{st=state.currentPlayer.getPlayerState()}catch(e){}
+    const dur=playerDuration();if(dur>0)w.dur=dur;
+    if(st!==YT.PlayerState.PLAYING&&st!==YT.PlayerState.ENDED)return;
+    const cur=st===YT.PlayerState.ENDED&&dur>0?dur:playerCurrentTime();
+    if(!w.counted.has(ctx.key+"|"+w.session))w.needView=true;
+    // furthest point reached: seeking ahead counts as having covered that part
+    if(cur>(w.cache[ck]||0)&&cur>w.cand){w.cand=cur;w.dirty=true}
+    if((w.dirty||w.needView)&&Date.now()-w.lastFlush>10000)flushWatch();
+  }
+  function startWatchTracking(){
+    const w=watchTrack;w.session=Date.now();
+    if(w.timer)return;
+    w.timer=setInterval(tickWatch,1000);
+    const bye=()=>{try{tickWatch();flushWatch()}catch(e){}};
+    window.addEventListener("pagehide",bye);
+    window.addEventListener("beforeunload",bye);
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")bye()});
   }
 
   function updateVideoUI(){
