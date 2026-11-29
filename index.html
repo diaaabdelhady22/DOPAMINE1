@@ -20,6 +20,24 @@
       --success:#16835b;--danger:#c63d3d;--shadow:0 14px 40px rgba(20,38,61,.08);
       --radius:16px;
     }
+
+/* Announcement ticker bar */
+:root{--ab-h:0px}
+body.has-announce{--ab-h:40px}
+.announce-bar{display:none;height:40px;background:linear-gradient(90deg,#132238,#1d304a);color:#fff;position:sticky;top:0;z-index:51;align-items:center;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.08)}
+body.has-announce .announce-bar{display:flex}
+body.has-announce #site-header{top:var(--ab-h)}
+.announce-track-wrap{flex:1;min-width:0;overflow:hidden;direction:ltr;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent);mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.announce-track{display:inline-flex;white-space:nowrap;will-change:transform;animation:announceScroll var(--ab-dur,28s) linear infinite}
+.announce-bar:hover .announce-track{animation-play-state:paused}
+.announce-item{display:inline-flex;align-items:center;gap:10px;padding:0 48px;font-size:14px;font-weight:600}
+.announce-item .mi{font-size:19px;color:var(--orange)}
+.announce-cta{flex:none;margin:0 10px;background:var(--orange);color:#fff!important;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:800;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.announce-cta:hover{background:var(--orange-dark)}
+.announce-cta .mi{font-size:17px}
+@keyframes announceScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.announce-track{animation:none}}
+@media(max-width:700px){body.has-announce{--ab-h:44px}.announce-bar{height:44px}.announce-item{font-size:13px;padding:0 32px}.announce-cta{padding:6px 11px;font-size:12px}}
     *{box-sizing:border-box}
     html,body{margin:0;padding:0;min-height:100%;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--navy);background:var(--bg)}
     body{overflow-x:hidden}
@@ -601,6 +619,7 @@ html[data-theme="dark"] .fekra-logo-main{filter:brightness(0) invert(1)}
 
 
 <div class="app">
+  <div id="announce-bar" class="announce-bar" role="region" aria-label="Announcement"></div>
   <header id="site-header" class="site-header"><div class="page-progress" aria-hidden="true"></div></header>
   <nav id="bottom-nav" class="bottom-nav" aria-label="Main navigation"></nav>
 
@@ -782,6 +801,30 @@ html[data-theme="dark"] .fekra-logo-main{filter:brightness(0) invert(1)}
   }
 
   window.navigate = navigate;
+
+  /* ---- Announcement ticker (managed from Admin > Announcement) ---- */
+  async function loadAnnouncement(){
+    const bar=document.getElementById("announce-bar"); if(!bar) return;
+    try{
+      const snap=await getDoc(doc(db,"settings","announcement"));
+      const a=snap.exists()?snap.data():null;
+      const text=String(a?.text||"").trim();
+      if(!a||a.enabled!==true||!text){document.body.classList.remove("has-announce");bar.innerHTML="";return}
+      let link=String(a.zoomLink||"").trim();
+      if(link && !/^https?:\/\//i.test(link)) link="https://"+link;
+      try{ if(link && !/^https?:$/.test(new URL(link).protocol)) link=""; }catch{ link=""; }
+      const label=String(a.buttonText||"").trim()||"Join on Zoom";
+      const item=`<span class="announce-item"><span class="mi">campaign</span>${escapeHTML(text)}</span>`;
+      const reps=Math.max(2,Math.ceil(1400/Math.max(280,text.length*9+130)));
+      const half=item.repeat(reps);
+      bar.innerHTML=`<div class="announce-track-wrap"><div class="announce-track">${half}${half}</div></div>`+
+        (link?`<a class="announce-cta" href="${escapeHTML(link)}" target="_blank" rel="noopener noreferrer"><span class="mi">videocam</span>${escapeHTML(label)}</a>`:"");
+      const track=bar.querySelector(".announce-track");
+      requestAnimationFrame(()=>{ if(track) track.style.setProperty("--ab-dur",Math.max(14,Math.round(track.scrollWidth/2/70))+"s") });
+      document.body.classList.add("has-announce");
+    }catch(e){console.warn("Announcement could not be loaded",e)}
+  }
+  loadAnnouncement();
 
   function renderHeader(){
     const header = document.getElementById("site-header");
