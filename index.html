@@ -176,6 +176,49 @@ body.has-announce #site-header{top:var(--ab-h)}
     @keyframes circleSpin{from{transform:rotate(-90deg) scale(.72);opacity:.25}to{transform:rotate(0) scale(1);opacity:1}}
     @keyframes checkStroke{to{stroke-dashoffset:0}}
     @keyframes checkHalo{0%{box-shadow:0 0 0 0 rgba(25,169,107,.28)}100%{box-shadow:0 0 0 16px rgba(25,169,107,0)}}
+
+/* ===== Promotions popup + discount UI ===== */
+.pc-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;letter-spacing:.04em;padding:5px 10px;border-radius:999px;background:#e8f3ff;color:#1a5fb4}
+.pc-badge.free{background:#e3f6ea;color:#16794a}
+.pc-badge.off{background:var(--orange);color:#fff}
+.price-old{text-decoration:line-through;opacity:.55;font-weight:600;margin-inline-end:6px}
+.price-new{font-weight:900;color:var(--orange-dark)}
+.promo-overlay{position:fixed;inset:0;z-index:200;background:rgba(19,34,56,.6);display:flex;align-items:center;justify-content:center;padding:16px;opacity:0;transition:opacity .2s ease}
+.promo-overlay.show{opacity:1}
+.promo-card{position:relative;width:min(400px,100%);max-height:94vh;overflow:auto;background:#fff;color:var(--navy);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.28);transform:translateY(10px);transition:transform .2s ease}
+.promo-overlay.show .promo-card{transform:none}
+.promo-close{position:absolute;top:10px;right:10px;z-index:5;width:32px;height:32px;border-radius:8px;border:0;background:#fff;color:var(--navy);box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer;display:grid;place-items:center}
+.promo-close .mi{font-size:19px}
+.promo-media{position:relative;aspect-ratio:16/9;overflow:hidden;background:#e9edf3;display:grid;place-items:center;color:#7b8aa0;font-weight:600;font-size:14px}
+.promo-media img{width:100%;height:100%;object-fit:cover;display:block}
+.promo-tag{position:absolute;left:0;bottom:12px;background:var(--orange);color:#fff;font-weight:800;font-size:15px;padding:6px 14px 6px 12px;border-radius:0 6px 6px 0}
+.promo-body{padding:18px 20px 18px}
+.promo-kicker{font-size:12px;font-weight:700;color:var(--orange-dark);margin-bottom:4px}
+.promo-body h3{margin:0 0 6px;font-size:20px;line-height:1.3}
+.promo-body p{margin:0 0 14px;line-height:1.6;font-size:14.5px;color:#55657b;white-space:pre-line}
+.promo-price{display:flex;align-items:baseline;gap:10px;margin:0 0 4px}
+.promo-price .old{font-size:15px;text-decoration:line-through;color:#8a97a8}
+.promo-price .new{font-size:24px;font-weight:800}
+.promo-note{font-size:12.5px;color:#7b8aa0;margin:0 0 14px}
+.promo-cta{width:100%;justify-content:center;margin-top:4px}
+.promo-later{display:block;margin:10px auto 0;border:0;background:none;color:#7b8aa0;font:inherit;font-size:13px;cursor:pointer;padding:4px 8px}
+.promo-later:hover{color:var(--navy)}
+.promo-dots{display:flex;gap:6px;justify-content:center;padding:0 0 14px}
+.promo-dots button{width:7px;height:7px;border-radius:50%;border:0;padding:0;background:#cdd5e0;cursor:pointer}
+.promo-dots button.on{background:var(--navy)}
+.promo-nav{position:absolute;top:calc(min(400px,100vw - 32px)*9/32 - 16px);z-index:4;width:32px;height:32px;border-radius:8px;border:0;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer;display:grid;place-items:center;color:var(--navy)}
+.promo-nav.prev{left:10px}.promo-nav.next{right:52px}
+html[data-theme="dark"] .promo-card{background:#17212e;color:#eaf0f8}
+html[data-theme="dark"] .promo-body p{color:#a9b8cc}
+html[data-theme="dark"] .promo-media{background:#22303f;color:#8fa0b6}
+html[data-theme="dark"] .promo-kicker{color:#ffb877}
+html[data-theme="dark"] .promo-price .old,html[data-theme="dark"] .promo-note,html[data-theme="dark"] .promo-later{color:#8fa0b6}
+html[data-theme="dark"] .promo-later:hover{color:#fff}
+html[data-theme="dark"] .promo-dots button{background:#3a4859}
+html[data-theme="dark"] .promo-dots button.on{background:#eaf0f8}
+html[data-theme="dark"] .pc-badge{background:rgba(26,95,180,.25);color:#8fc0ff}
+html[data-theme="dark"] .pc-badge.free{background:rgba(22,121,74,.28);color:#7fe0ae}
+@media(prefers-reduced-motion:reduce){.promo-card,.promo-overlay{transition:none}}
     .public-free-courses{padding:48px 0 64px;background:#f8f9fb;border-top:1px solid var(--line)}
     .public-free-courses .course-grid{margin-top:20px}
     .public-course-cta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:15px}
@@ -826,6 +869,93 @@ html[data-theme="dark"] .fekra-logo-main{filter:brightness(0) invert(1)}
   }
   loadAnnouncement();
 
+  /* ---- Promotions: discounts + popup ads (managed from Admin > Promotions) ---- */
+  state.promos=[];
+  async function loadPromotions(){
+    try{
+      const snap=await getDoc(doc(db,"settings","promotions"));
+      const items=snap.exists()&&Array.isArray(snap.data().items)?snap.data().items:[];
+      const now=Date.now();
+      state.promos=items.filter(p=>p&&p.enabled!==false&&(p.type==="discount"?(p.courseId&&Number(p.percent)>0):true)&&(!p.endDate||new Date(p.endDate+"T23:59:59").getTime()>=now));
+    }catch(e){console.warn("Promotions could not be loaded",e);state.promos=[]}
+    return state.promos;
+  }
+  let promosReady=loadPromotions();
+  function discountFor(courseId){
+    let best=0;
+    for(const p of state.promos||[]) if(p.type==="discount"&&p.courseId===courseId) best=Math.max(best,Math.min(95,Math.floor(Number(p.percent)||0)));
+    return best;
+  }
+  function effPrice(c){const base=Number(c.price||0),d=discountFor(c.id);return d?Math.round(base*(100-d))/100:base}
+  function priceHTML(c){const base=Number(c.price||0),d=discountFor(c.id);return d?`<span class="price-old">${base.toFixed(2)}</span><span class="price-new">${effPrice(c).toFixed(2)} EGP</span>`:`${base.toFixed(2)} EGP`}
+
+  let promoIndex=0,promoList=[];
+  function promoSlide(p,i){
+    const own=p.imageBase64?imageFromBase64(p.imageBase64):"";
+    const title=escapeHTML(p.title||""),text=escapeHTML(p.text||"");
+    let ends="";
+    if(p.endDate){
+      const d=Math.ceil((new Date(p.endDate+"T23:59:59").getTime()-Date.now())/864e5);
+      ends=d<=1?"Offer ends today":"Offer ends in "+d+" days";
+    }
+    if(p.type==="discount"){
+      const pct=Math.min(95,Math.floor(Number(p.percent)||0));
+      const c=(state.promoCourses||{})[p.courseId];
+      const cthumb=c?(c.thumbnailBase64?imageFromBase64(c.thumbnailBase64):(c.thumbnailUrl||"")):"";
+      const img=own||cthumb;
+      const cname=escapeHTML(c?.title||p.courseTitle||"");
+      const paid=c&&courseAccessMode(c)==="paid";
+      const base=Number(c?.price||0),now=paid?effPrice({...c,id:p.courseId}):0;
+      return `<div class="promo-slide"><div class="promo-media">${img?`<img src="${escapeHTML(img)}" alt="">`:"DOPAMINE Chemistry"}<span class="promo-tag">${pct}% OFF</span></div>
+      <div class="promo-body">${title&&cname?`<div class="promo-kicker" dir="auto">${cname}</div>`:""}<h3 dir="auto">${title||cname||"Special offer"}</h3>${text?`<p dir="auto">${text}</p>`:""}
+        ${paid?`<div class="promo-price"><span class="new">${now.toFixed(2)} EGP</span><span class="old">${base.toFixed(2)} EGP</span></div>`:""}
+        ${ends?`<div class="promo-note">${ends}</div>`:'<div style="height:10px"></div>'}
+        <button class="btn btn-primary promo-cta" onclick="promoGo(${i})">View course</button>
+        <button class="promo-later" onclick="closePromo()">Not now</button></div></div>`;
+    }
+    return `<div class="promo-slide">${own?`<div class="promo-media"><img src="${own}" alt=""></div>`:""}
+    <div class="promo-body" ${own?"":'style="padding-top:44px"'}>${title?`<h3 dir="auto">${title}</h3>`:""}${text?`<p dir="auto">${text}</p>`:""}
+      ${ends?`<div class="promo-note">${ends}</div>`:""}
+      <button class="btn btn-primary promo-cta" onclick="closePromo()">OK</button></div></div>`;
+  }
+  function renderPromo(){
+    const card=document.getElementById("promo-card-inner");if(!card)return;
+    card.innerHTML=promoSlide(promoList[promoIndex],promoIndex)+(promoList.length>1?`<div class="promo-dots">${promoList.map((_,i)=>`<button class="${i===promoIndex?"on":""}" aria-label="Offer ${i+1}" onclick="promoShow(${i})"></button>`).join("")}</div>`:"");
+  }
+  window.promoShow=i=>{promoIndex=(i+promoList.length)%promoList.length;renderPromo()};
+  window.closePromo=function(){
+    const o=document.getElementById("promo-overlay");if(!o)return;
+    o.classList.remove("show");setTimeout(()=>o.remove(),260);document.removeEventListener("keydown",promoKey);
+  };
+  function promoKey(e){if(e.key==="Escape")closePromo();else if(promoList.length>1&&e.key==="ArrowRight")promoShow(promoIndex+1);else if(promoList.length>1&&e.key==="ArrowLeft")promoShow(promoIndex-1)}
+  window.promoGo=function(i){
+    const p=promoList[i];closePromo();
+    if(!p||!p.courseId)return;
+    if(!state.session&&!(state.promoCourses?.[p.courseId]&&courseAccessMode(state.promoCourses[p.courseId])==="free")){
+      state.pendingRoute={name:"course-details",params:{courseId:p.courseId}};
+      showToast("Sign in first to get this offer.");navigate("login");return;
+    }
+    navigate("course-details",{courseId:p.courseId});
+  };
+  async function showPromotionsPopup(){
+    try{
+      await promosReady;
+      const promos=state.promos||[];if(!promos.length)return;
+      if(promos.some(p=>p.type==="discount")){
+        const snap=await getDocs(collection(db,"courses"));
+        state.promoCourses={};snap.docs.forEach(d=>{state.promoCourses[d.id]={id:d.id,...d.data()}});
+      }
+      promoList=promos.filter(p=>p.type!=="discount"||state.promoCourses?.[p.courseId]);
+      if(!promoList.length)return;
+      promoIndex=0;
+      const o=document.createElement("div");o.id="promo-overlay";o.className="promo-overlay";o.setAttribute("role","dialog");o.setAttribute("aria-modal","true");
+      o.innerHTML=`<div class="promo-card"><button class="promo-close" aria-label="Close" onclick="closePromo()"><span class="mi">close</span></button>${promoList.length>1?'<button class="promo-nav prev" aria-label="Previous" onclick="promoShow(promoIndex-1)"><span class="mi">chevron_left</span></button><button class="promo-nav next" aria-label="Next" onclick="promoShow(promoIndex+1)"><span class="mi">chevron_right</span></button>':""}<div id="promo-card-inner"></div></div>`;
+      o.addEventListener("click",e=>{if(e.target===o)closePromo()});
+      document.body.appendChild(o);renderPromo();document.addEventListener("keydown",promoKey);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>o.classList.add("show")));
+    }catch(e){console.warn("Promotion popup failed",e)}
+  }
+
   function renderHeader(){
     const header = document.getElementById("site-header");
     if(!state.session){
@@ -980,7 +1110,7 @@ html[data-theme="dark"] .fekra-logo-main{filter:brightness(0) invert(1)}
           </div>
         </div>
       </section>
-      <section class="public-free-courses"><div class="container"><div class="eyebrow">Start learning</div><h2 style="font-size:32px;margin:7px 0">Free courses</h2><p class="muted">Explore available free courses before registering. Account access is enabled after teacher verification.</p><div id="public-free-course-list"><div class="loading"><div class="spinner"></div>Loading free courses...</div></div></div></section>
+      <section class="public-free-courses"><div class="container"><div class="eyebrow">Start learning</div><h2 style="font-size:32px;margin:7px 0">Courses</h2><p class="muted">Browse all our courses. Free courses open right away — for any other course, please sign in first.</p><div id="public-free-course-list"><div class="loading"><div class="spinner"></div>Loading courses...</div></div></div></section>
       <footer class="simple-footer"><div class="container"><span>© ${new Date().getFullYear()} DOPAMINE</span><span>Chemistry with Mr. Ahmed Dorar</span></div></footer>`;
   }
 
@@ -988,15 +1118,27 @@ html[data-theme="dark"] .fekra-logo-main{filter:brightness(0) invert(1)}
   async function loadPublicFreeCourses(){
     const target=document.getElementById("public-free-course-list");if(!target)return;
     try{
-      const snap=await getDocs(collection(db,"courses"));
-      const free=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>courseAccessMode(c)==="free"&&c.published!==false);
-      if(!free.length){target.innerHTML='<div class="empty">No free courses are available right now.</div>';return}
-      target.innerHTML=`<div class="course-grid">${free.map(c=>{
+      const [snap]=await Promise.all([getDocs(collection(db,"courses")),promosReady]);
+      const list=snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.published!==false);
+      if(!list.length){target.innerHTML='<div class="empty">No courses are available right now.</div>';return}
+      target.innerHTML=`<div class="course-grid">${list.map(c=>{
+        const mode=courseAccessMode(c),free=mode==="free",d=discountFor(c.id);
         const thumb=c.thumbnailBase64?imageFromBase64(c.thumbnailBase64):(c.thumbnailUrl||"");
-        return `<article class="course-card"><div class="course-thumb">${thumb?`<img src="${thumb}" alt="">`:'<span class="muted">DOPAMINE Chemistry</span>'}</div><div class="course-body"><div class="badge ok">FREE COURSE</div><h3 style="margin-top:10px">${escapeHTML(c.title||"Untitled Course")}</h3><p>${escapeHTML(c.description||"")}</p><div class="public-course-cta"><span class="muted">Open without an account</span><button class="btn btn-primary" onclick="navigate('course-details',{courseId:'${encodeURIComponent(c.id)}'})">Open free course</button></div></div></article>`;
+        const badge=free?'<span class="pc-badge free">FREE</span>':mode==="paid"?'<span class="pc-badge">PAID</span>':'<span class="pc-badge">ACCESS CODE</span>';
+        const off=(!free&&mode==="paid"&&d)?` <span class="pc-badge off">${d}% OFF</span>`:"";
+        const meta=free?'<span class="muted">Open without an account</span>':mode==="paid"?`<span>${priceHTML(c)}</span>`:'<span class="muted">Sign in to unlock</span>';
+        const btn=free?"Open free course":"Sign in first";
+        return `<article class="course-card"><div class="course-thumb">${thumb?`<img src="${thumb}" alt="">`:'<span class="muted">DOPAMINE Chemistry</span>'}</div><div class="course-body"><div>${badge}${off}</div><h3 style="margin-top:10px">${escapeHTML(c.title||"Untitled Course")}</h3><p>${escapeHTML(c.description||"")}</p><div class="public-course-cta">${meta}<button class="btn ${free?"btn-primary":"btn-secondary"}" onclick="openPublicCourse('${encodeURIComponent(c.id)}','${mode}')">${btn}</button></div></div></article>`;
       }).join("")}</div>`;
-    }catch(e){console.error("Could not load public free courses",e);target.innerHTML='<div class="empty">Free courses could not be loaded.</div>'}
+    }catch(e){console.error("Could not load public courses",e);target.innerHTML='<div class="empty">Courses could not be loaded.</div>'}
   }
+  window.openPublicCourse=function(id,mode){
+    const courseId=decodeURIComponent(id);
+    if(mode==="free"||state.session){navigate("course-details",{courseId});return}
+    state.pendingRoute={name:"course-details",params:{courseId}};
+    showToast("Sign in first to open this course.");
+    navigate("login");
+  };
 
   function loginView(message=""){
     return `<div class="auth-wrap">
@@ -1459,17 +1601,18 @@ window.addToCart=id=>{if(!cartHas(id)){state.cart.push(id);saveCart();showToast(
 window.removeFromCart=id=>{state.cart=state.cart.filter(x=>x!==id);saveCart();cartView()};
 async function cartView(){
   setView("cart",`<div class="student-main"><div class="container"><div class="loading"><div class="spinner"></div>Loading cart...</div></div></div>`);
-  const courses=await getCourses(),items=courses.filter(c=>cartHas(c.id)&&c.isPaid);if(!items.length){setView("cart",`<div class="student-main"><div class="container"><div class="empty"><span class="mi" style="font-size:32px">shopping_cart</span><br>Your cart is empty.<br><button class="btn btn-primary" style="margin-top:15px" onclick="navigate('courses')">Browse courses</button></div></div></div>`);return}
-  const total=items.reduce((n,c)=>n+Number(c.price||0),0);setView("cart",`<div class="student-main"><div class="container"><div class="section-head"><div><div class="eyebrow">Student Area</div><h1 style="font-size:30px;margin:5px 0">Your cart</h1></div></div><div class="content-card"><div class="lesson-list">${items.map(c=>`<div class="lesson-row"><div class="lesson-info"><strong>${escapeHTML(c.title)}</strong><small>${Number(c.price||0).toFixed(2)} EGP</small></div><button class="btn btn-danger" onclick="removeFromCart('${encodeURIComponent(c.id)}')"><span class="mi">delete</span>Remove</button></div>`).join("")}</div><div class="section-head" style="margin-bottom:0;margin-top:20px"><strong>Total: ${total.toFixed(2)} EGP</strong><button class="btn btn-primary" onclick="navigate('checkout')">Checkout</button></div></div></div></div>`)
+  await promosReady;const courses=await getCourses(),items=courses.filter(c=>cartHas(c.id)&&c.isPaid);if(!items.length){setView("cart",`<div class="student-main"><div class="container"><div class="empty"><span class="mi" style="font-size:32px">shopping_cart</span><br>Your cart is empty.<br><button class="btn btn-primary" style="margin-top:15px" onclick="navigate('courses')">Browse courses</button></div></div></div>`);return}
+  const total=items.reduce((n,c)=>n+effPrice(c),0);setView("cart",`<div class="student-main"><div class="container"><div class="section-head"><div><div class="eyebrow">Student Area</div><h1 style="font-size:30px;margin:5px 0">Your cart</h1></div></div><div class="content-card"><div class="lesson-list">${items.map(c=>`<div class="lesson-row"><div class="lesson-info"><strong>${escapeHTML(c.title)}</strong><small>${priceHTML(c)}${discountFor(c.id)?` <span class="pc-badge off">${discountFor(c.id)}% OFF</span>`:""}</small></div><button class="btn btn-danger" onclick="removeFromCart('${encodeURIComponent(c.id)}')"><span class="mi">delete</span>Remove</button></div>`).join("")}</div><div class="section-head" style="margin-bottom:0;margin-top:20px"><strong>Total: ${total.toFixed(2)} EGP</strong><button class="btn btn-primary" onclick="navigate('checkout')">Checkout</button></div></div></div></div>`)
 }
 async function checkoutView(){
-  const courses=await getCourses(),items=courses.filter(c=>cartHas(c.id)&&c.isPaid);if(!items.length){navigate("cart",{},true);return}const total=items.reduce((n,c)=>n+Number(c.price||0),0);const settings=await getDoc(doc(db,"settings","paymentNumbers"));const numbers=settings.exists()?settings.data():{};
+  await promosReady;const courses=await getCourses(),items=courses.filter(c=>cartHas(c.id)&&c.isPaid);if(!items.length){navigate("cart",{},true);return}const total=items.reduce((n,c)=>n+effPrice(c),0);const settings=await getDoc(doc(db,"settings","paymentNumbers"));const numbers=settings.exists()?settings.data():{};
   setView("checkout",`<div class="student-main"><div class="container"><div class="auth-card" style="margin:25px auto;max-width:620px"><div class="eyebrow">Secure checkout</div><h1>Choose a payment method</h1><p class="muted">Total amount: <strong>${total.toFixed(2)} EGP</strong></p><div class="field"><label>Payment method</label><select id="payment-method"><option value="Vodafone Cash">Vodafone Cash</option><option value="InstaPay">InstaPay</option></select></div><div id="payment-instructions" class="notice success" style="display:block"></div><div class="form-actions"><button class="btn btn-primary" onclick="continuePayment()">Continue</button><button class="btn btn-secondary" onclick="navigate('cart')">Back to cart</button></div></div></div></div>`);const update=()=>{const method=document.getElementById("payment-method").value,number=method==="InstaPay"?numbers.instapay:numbers.vodafone;document.getElementById("payment-instructions").innerHTML=`Send <strong>${total.toFixed(2)} EGP</strong> to <strong>${escapeHTML(number||"Not configured")}</strong> <button class="btn btn-secondary" style="padding:5px 9px;margin-left:8px" onclick="copyPaymentNumber()"><span class="mi">content_copy</span>Copy</button>`};document.getElementById("payment-method").onchange=update;window.copyPaymentNumber=()=>navigator.clipboard?.writeText((document.getElementById("payment-method").value==="InstaPay"?numbers.instapay:numbers.vodafone)||"");update();window.continuePayment=()=>paymentFormView(total,items,document.getElementById("payment-method").value)
 }
 function paymentFormView(total,items,method){setView("payment",`<div class="student-main"><div class="container"><div class="auth-card" style="margin:25px auto;max-width:620px"><div class="eyebrow">Payment confirmation</div><h1>Submit your transfer</h1><p class="muted">${escapeHTML(method)} - ${total.toFixed(2)} EGP</p><form id="payment-form"><div class="field"><label>Your name</label><input id="sender-name" required></div><div class="field"><label>Number you transferred from</label><input id="sender-phone" type="tel" required></div><div class="field"><label>Payment receipt</label><input id="receipt" type="file" accept="image/*" required><div class="hint">Images over 1 MB are compressed automatically.</div></div><div id="payment-notice" class="notice"></div><button class="btn btn-primary" type="submit">Confirm payment</button></form></div></div></div>`);document.getElementById("payment-form").onsubmit=async e=>{e.preventDefault();const btn=e.currentTarget.querySelector("button"),file=document.getElementById("receipt").files[0];btn.disabled=true;try{const receipt=await processImageForFirestore(file),courses=items.map(c=>c.title);await addDoc(collection(db,"paymentRequests"),{studentId:state.user.id,studentName:state.user.fullName,studentEmail:state.user.email,courseIds:items.map(c=>c.id),courseTitles:courses,amount:total,method,senderName:document.getElementById("sender-name").value.trim(),senderPhone:document.getElementById("sender-phone").value.trim(),receiptBase64:receipt,status:"pending",createdAt:serverTimestamp()});state.cart=state.cart.filter(id=>!items.some(c=>c.id===id));saveCart();setView("payment",`<div class="student-main"><div class="container"><div class="empty"><span class="mi" style="font-size:36px">hourglass_top</span><h2>Payment under review</h2><p>We received your payment details. Your course will open after the admin reviews the transfer.</p><button class="btn btn-primary" onclick="navigate('dashboard')">Back to dashboard</button></div></div></div>`)}catch(error){console.error(error);const n=document.getElementById("payment-notice");n.textContent=error.message==="large"?"The receipt could not be compressed below 1 MB.":"Could not submit the payment. Please try again.";n.className="notice error"}finally{btn.disabled=false}}
 }
 
 async function dashboardView(){
+  await promosReady;
   setView("dashboard",`<div class="student-main"><div class="container"><div class="loading"><div class="spinner"></div>Loading your dashboard...</div></div></div>`);
   try{
     const courses=await getCourses();
@@ -1504,13 +1647,14 @@ function courseCard(c){
   return `<article class="course-card" onclick="navigate('course-details',{courseId:'${encodeURIComponent(c.id)}'})">
     <div class="course-thumb">${thumb?`<img src="${thumb}" alt="">`:`<span class="muted">DOPAMINE Chemistry</span>`}</div>
     <div class="course-body"><h3>${escapeHTML(c.title||"Untitled Course")}</h3><p>${escapeHTML(c.description||"")}</p>
-    <div class="course-meta"><span>${c.lessonCount||0} lessons</span><span>Open to students</span></div>
+    <div class="course-meta"><span>${c.lessonCount||0} lessons</span>${courseAccessMode(c)==="paid"?`<span>${priceHTML(c)}${discountFor(c.id)?` <span class="pc-badge off">${discountFor(c.id)}% OFF</span>`:""}</span>`:"<span>Open to students</span>"}</div>
     </div>
   </article>`;
 }
 
 
 async function coursesView(){
+  await promosReady;
   setView("courses",`<div class="student-main"><div class="container"><div class="loading"><div class="spinner"></div>Loading courses...</div></div></div>`);
   try{
     const courses=await getCourses();
@@ -1529,7 +1673,10 @@ async function courseDetailsView(courseId){
   try{
     const snap=await getDoc(doc(db,"courses",courseId));
     if(!snap.exists()){setView("course-details",`<div class="student-main"><div class="container"><div class="empty">Unable to load this course.</div></div></div>`);return}
-    const course={id:snap.id,...snap.data()},lessons=await getCourseLessons(courseId);
+    const course={id:snap.id,...snap.data()};
+    if(!state.session&&courseAccessMode(course)!=="free"){state.pendingRoute={name:"course-details",params:{courseId}};showToast("Sign in first to open this course.");navigate("login",{},true);return}
+    await promosReady;
+    const lessons=await getCourseLessons(courseId);
     const quizSnap=await getDocs(collection(db,"courses",courseId,"quizzes"));
     const quizRows=quizSnap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(Number(a.order)||0)-(Number(b.order)||0));
     const homework=await getCourseLessons(courseId,"homework");
@@ -1543,7 +1690,7 @@ async function courseDetailsView(courseId){
     const lessonMarkup=lessons.length?buildRows(lessons,"lessons"):`<div class="empty">No lessons are available in this course yet.</div>`;
     const homeworkMarkup=homework.length?buildRows(homework,"homework"):`<div class="empty">No homework has been added to this course yet.</div>`;
     const quizMarkup=quizRows.length?quizRows.map((q,i)=>{const attempt=quizAttemptMap[q.id];const taken=!!attempt;return `<div class="quiz-card"><div class="quiz-card-copy"><strong>${escapeHTML(q.title||'Quiz '+(i+1))}</strong><small><span class="mi">schedule</span> ${Math.max(1,Number(q.durationMinutes)||30)} minutes · Embedded Google Form</small>${taken?`<small style="color:var(--danger);font-weight:800;margin-top:8px"><span class="mi">lock</span> ${attempt.status==='submitted'?'Already attempted':'Attempt already used'} </small>`:''}</div><button class="btn ${taken?'btn-secondary':'btn-primary'}" ${taken?'disabled':''} onclick="startEmbeddedQuiz('${encodeURIComponent(courseId)}','${encodeURIComponent(q.id)}')"><span class="mi">${taken?'lock':'play_arrow'}</span>${taken?'Attempt used':'Start quiz'}</button></div>`}).join(''):`<div class="empty">No quizzes have been added to this course yet.</div>`;
-    setView("course-details",`<div class="detail-head"><div class="container detail-layout"><div class="detail-thumb">${thumb?`<img src="${thumb}" alt="">`:`<span class="muted" style="display:grid;place-items:center;height:100%">DOPAMINE Chemistry</span>`}</div><div class="detail-copy"><div class="eyebrow">${mode==='paid'?`Paid course - ${Number(course.price||0).toFixed(2)} EGP`:mode==='session_code'?'Code required for each lesson':mode==='course_code'?'One code unlocks the entire course':'Free course'}</div><h1>${escapeHTML(course.title||"Untitled Course")}</h1><p>${escapeHTML(course.description||"")}</p>${course.teacher?`<div class="muted">Teacher: ${escapeHTML(course.teacher)}</div>`:""}${mode==='paid'&&!owned?`<button class="btn btn-primary" style="margin-top:18px" onclick="addToCart('${encodeURIComponent(courseId)}')"><span class="mi">shopping_cart</span>Add to cart</button><p class="muted" style="margin-top:10px">Lessons unlock after payment approval.</p>`:mode==='course_code'&&!owned?`<div class="code-gate"><strong>Enter course access code</strong><div class="code-gate-row"><input id="course-access-code" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="Numbers only"><button class="btn btn-primary" onclick="unlockWholeCourse('${encodeURIComponent(courseId)}')">Unlock course</button></div><div id="course-code-result"></div></div>`:mode==='session_code'?`<p class="muted" style="margin-top:18px">Enter the code separately for each lesson.</p>`:`<div class="notice success" style="display:block;margin-top:18px">You have access to this course.</div>`}</div></div></div><div class="student-main"><div class="container"><div class="course-content-tabs" role="tablist" aria-label="Course content"><button id="course-tab-lessons" class="course-content-tab active" onclick="switchCourseTab('lessons')"><span class="mi">menu_book</span> Lessons</button><button id="course-tab-homework" class="course-content-tab" onclick="switchCourseTab('homework')"><span class="mi">assignment</span> Homework <span style="opacity:.75">(${homework.length})</span></button><button id="course-tab-quizzes" class="course-content-tab" onclick="switchCourseTab('quizzes')"><span class="mi">quiz</span> Quizzes <span style="opacity:.75">(${quizRows.length})</span></button></div><section id="course-pane-lessons" class="course-pane active"><div class="section-head" style="margin-top:0"><h2>Lessons</h2><span class="muted">${lessons.length} lesson(s)</span></div><div class="lesson-list">${lessonMarkup}</div></section><section id="course-pane-homework" class="course-pane"><div class="section-head" style="margin-top:0"><h2>Homework</h2><span class="muted">${homework.length} homework</span></div><div class="lesson-list">${homeworkMarkup}</div></section><section id="course-pane-quizzes" class="course-pane"><div class="section-head" style="margin-top:0"><h2>Quizzes</h2><span class="muted">${quizRows.length} exam(s)</span></div><div class="course-quizzes">${quizMarkup}</div></section></div></div>`);
+    setView("course-details",`<div class="detail-head"><div class="container detail-layout"><div class="detail-thumb">${thumb?`<img src="${thumb}" alt="">`:`<span class="muted" style="display:grid;place-items:center;height:100%">DOPAMINE Chemistry</span>`}</div><div class="detail-copy"><div class="eyebrow">${mode==='paid'?`Paid course - ${priceHTML(course)}${discountFor(courseId)?` <span class="pc-badge off">${discountFor(courseId)}% OFF</span>`:''}`:mode==='session_code'?'Code required for each lesson':mode==='course_code'?'One code unlocks the entire course':'Free course'}</div><h1>${escapeHTML(course.title||"Untitled Course")}</h1><p>${escapeHTML(course.description||"")}</p>${course.teacher?`<div class="muted">Teacher: ${escapeHTML(course.teacher)}</div>`:""}${mode==='paid'&&!owned?`<button class="btn btn-primary" style="margin-top:18px" onclick="addToCart('${encodeURIComponent(courseId)}')"><span class="mi">shopping_cart</span>Add to cart</button><p class="muted" style="margin-top:10px">Lessons unlock after payment approval.</p>`:mode==='course_code'&&!owned?`<div class="code-gate"><strong>Enter course access code</strong><div class="code-gate-row"><input id="course-access-code" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="Numbers only"><button class="btn btn-primary" onclick="unlockWholeCourse('${encodeURIComponent(courseId)}')">Unlock course</button></div><div id="course-code-result"></div></div>`:mode==='session_code'?`<p class="muted" style="margin-top:18px">Enter the code separately for each lesson.</p>`:`<div class="notice success" style="display:block;margin-top:18px">You have access to this course.</div>`}</div></div></div><div class="student-main"><div class="container"><div class="course-content-tabs" role="tablist" aria-label="Course content"><button id="course-tab-lessons" class="course-content-tab active" onclick="switchCourseTab('lessons')"><span class="mi">menu_book</span> Lessons</button><button id="course-tab-homework" class="course-content-tab" onclick="switchCourseTab('homework')"><span class="mi">assignment</span> Homework <span style="opacity:.75">(${homework.length})</span></button><button id="course-tab-quizzes" class="course-content-tab" onclick="switchCourseTab('quizzes')"><span class="mi">quiz</span> Quizzes <span style="opacity:.75">(${quizRows.length})</span></button></div><section id="course-pane-lessons" class="course-pane active"><div class="section-head" style="margin-top:0"><h2>Lessons</h2><span class="muted">${lessons.length} lesson(s)</span></div><div class="lesson-list">${lessonMarkup}</div></section><section id="course-pane-homework" class="course-pane"><div class="section-head" style="margin-top:0"><h2>Homework</h2><span class="muted">${homework.length} homework</span></div><div class="lesson-list">${homeworkMarkup}</div></section><section id="course-pane-quizzes" class="course-pane"><div class="section-head" style="margin-top:0"><h2>Quizzes</h2><span class="muted">${quizRows.length} exam(s)</span></div><div class="course-quizzes">${quizMarkup}</div></section></div></div>`);
   }catch(error){console.error(error);setView("course-details",`<div class="student-main"><div class="container"><div class="empty">Unable to load this course.</div></div></div>`)}
 }
 window.switchCourseTab=function(tab){['lessons','homework','quizzes'].forEach(t=>{document.getElementById('course-tab-'+t)?.classList.toggle('active',t===tab);document.getElementById('course-pane-'+t)?.classList.toggle('active',t===tab)})};
@@ -1643,7 +1790,7 @@ async function lessonView(courseId,lessonId,kind='lessons'){
       setView("lesson",`<div class="lesson-wrap"><div class="container"><div class="empty">Unable to load this lesson.</div></div></div>`);return;
     }
     const courseData=courseSnap.data();
-    const accessMode=courseAccessMode(courseData);const permitted=isHw||accessMode==='free'||(accessMode==='paid'&&(await getOwnedCourseIds()).has(courseId))||(accessMode==='course_code'&&await hasPersistentCodeGrant(courseId))||(accessMode==='session_code'&&await hasPersistentCodeGrant(courseId,gid));if(!isHw&&permitted&&await isAccessBlocked(courseId,gid)){setView("lesson",`<div class="lesson-wrap"><div class="container"><div class="empty"><span class="mi" style="font-size:34px">block</span><h2>Access suspended</h2><p>Your teacher has suspended access to this lesson. Please contact the teacher.</p><button class="btn btn-primary" onclick="navigate('course-details',{courseId:'${encodeURIComponent(courseId)}'})">Back to course</button></div></div></div>`);return;}if(!permitted){setView("lesson",`<div class="lesson-wrap"><div class="container"><div class="empty"><span class="mi" style="font-size:34px">lock</span><h2>This lesson is locked</h2><p>${accessMode==='session_code'?'Enter the correct code for this lesson first.':accessMode==='course_code'?'Enter the course code to unlock all lessons.':'Purchase the course and wait for payment approval to open its lessons.'}</p><button class="btn btn-primary" onclick="navigate('course-details',{courseId:'${encodeURIComponent(courseId)}'})">Back to course</button></div></div></div>`);return;}
+    const accessMode=courseAccessMode(courseData);if(!state.session&&!isHw&&accessMode!=='free'){state.pendingRoute={name:'course-details',params:{courseId}};showToast('Sign in first to open this lesson.');navigate('login',{},true);return}const permitted=isHw||accessMode==='free'||(accessMode==='paid'&&(await getOwnedCourseIds()).has(courseId))||(accessMode==='course_code'&&await hasPersistentCodeGrant(courseId))||(accessMode==='session_code'&&await hasPersistentCodeGrant(courseId,gid));if(!isHw&&permitted&&await isAccessBlocked(courseId,gid)){setView("lesson",`<div class="lesson-wrap"><div class="container"><div class="empty"><span class="mi" style="font-size:34px">block</span><h2>Access suspended</h2><p>Your teacher has suspended access to this lesson. Please contact the teacher.</p><button class="btn btn-primary" onclick="navigate('course-details',{courseId:'${encodeURIComponent(courseId)}'})">Back to course</button></div></div></div>`);return;}if(!permitted){setView("lesson",`<div class="lesson-wrap"><div class="container"><div class="empty"><span class="mi" style="font-size:34px">lock</span><h2>This lesson is locked</h2><p>${accessMode==='session_code'?'Enter the correct code for this lesson first.':accessMode==='course_code'?'Enter the course code to unlock all lessons.':'Purchase the course and wait for payment approval to open its lessons.'}</p><button class="btn btn-primary" onclick="navigate('course-details',{courseId:'${encodeURIComponent(courseId)}'})">Back to course</button></div></div></div>`);return;}
     const lessons=await getCourseLessons(courseId,kind);
     const index=lessons.findIndex(l=>l.id===lessonId);
     const course={id:courseSnap.id,...courseSnap.data()},lesson={id:lessonSnap.id,...lessonSnap.data()};
@@ -2273,6 +2420,7 @@ async function profileView(){
     }catch(error){
       console.error(error);navigate("home",{},true);
     }
+    setTimeout(showPromotionsPopup,700);
   })();
 </script>
 
